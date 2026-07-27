@@ -1,0 +1,23 @@
+# Виртуальное окружение
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Базы данных
+*.db
+
+# Переменные окружения
+.env
+
+# PyCharm
+.idea/
+
+# Логи
+*.log
+
+todo
+handlers/chern
+*.dict.csv
