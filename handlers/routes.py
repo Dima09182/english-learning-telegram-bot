@@ -5,6 +5,7 @@ from aiogram.types import (Message, ReplyKeyboardMarkup, KeyboardButton,
                            CallbackQuery)
 import aiosqlite
 import random
+import requests
 from handlers.ds_funcs import *
 from create_words_db import *
 from aiogram.fsm.context import FSMContext
@@ -16,7 +17,8 @@ router = Router()
 def get_learn_inline_keyboard(word_id):
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="Знаю", callback_data=f"know:{word_id}"), InlineKeyboardButton(text="Не знаю", callback_data=f"unknown:{word_id}")]
+            [InlineKeyboardButton(text="Знаю🟢", callback_data=f"know:{word_id}"), InlineKeyboardButton(text="Не знаю🔴", callback_data=f"unknown:{word_id}")],
+            [InlineKeyboardButton(text="Показать примеры👁‍🗨", callback_data=f"show_examples:{word_id}")]
         ]
                  )
     return keyboard
@@ -24,17 +26,17 @@ def get_learn_inline_keyboard(word_id):
 #функция показа следующего слова(при изучении)
 async def show_next_word_learn(message, user_id):
     daily_progress, daily_goal = await check_daily_progress(user_id)
-    await message.answer(f"Сегодня вы выучили {daily_progress} слов")
+    await message.answer(f"Сегодня вы выучили {daily_progress} слов🤟")
     if daily_progress == 1: #при изучении одного слова обновлять стрик
         streak = await update_streak(user_id) #обновление стрика
-        await message.answer(f"Стрик:{streak}")
+        await message.answer(f"Стрик:{streak}🔥")
     if daily_progress >= daily_goal:
         await message.answer("Вы выучили достаточно слов на сегодня 🎉")
         return
 
     word = await pull_word(user_id)
     if not word:
-        await message.answer("Слов больше нет")
+        await message.answer("Слов больше нет☹️")
         return
     rus = word[2]
     if any(char.isdigit() for char in rus):
@@ -94,7 +96,21 @@ async def get_repeat_inline_keyboard(word_id):
 async def show_next_word_repeat(message, user_id):
     word = await pull_word_to_repeat(user_id)
     if word:
-        await message.answer(f"Выберите верный вариант для следующего слова:\n{word[2]}",
+        rus = word[2]
+        if any(char.isdigit() for char in rus):
+            if rus.startswith("1."):
+                first = rus.split("2.")[0]
+                if "1)" in first:
+                    first = rus.split("2)")[0]  # выделяет первое слово в 1. категории
+            elif rus.startswith("1)"):
+                first = rus.split("2)")[0]
+            else:
+                first = rus
+        else:
+            first = rus
+
+        await message.answer(f"Выберите верный вариант для следующего слова: {first}\n"
+                             f"Полное значение: <tg-spoiler>{rus}</tg-spoiler>", parse_mode="HTML",
                              reply_markup=await get_repeat_inline_keyboard(word[0]))
     else:
         await message.answer("Нет слов для повторения сегодня")
@@ -124,10 +140,41 @@ async def correct_word(callback: CallbackQuery):
         await add_word_to_learned(callback.from_user.id, word_id)
         await callback.message.answer("Слово добавлено к изученным")
     else:
-        await callback.message.answer(f"Количество повторений слова:{correct_count}")
+        await callback.message.answer(f"Количество повторений слова♻️: {correct_count}")
     #await debug_repeat_words(callback.from_user.id)
     await show_next_word_repeat(callback.message, callback.from_user.id)
 
+
+#функция кнопки при показе примера
+@router.callback_query(lambda x: x.data.startswith("show_examples:"))
+async def show_examples(callback: CallbackQuery):
+    word_id = int(callback.data.split(":")[1])
+    word = (await get_word_by_id(word_id))[0]
+    url = "https://tatoeba.org/eng/api_v0/search"
+
+    params = {
+        "from": "eng",
+        "query": "=" + word,
+        "to": "none"
+
+    }
+
+    response = requests.get(url, params=params)
+    data = response.json()
+
+    sentences = [sentence["text"] for sentence in data["results"][:5]]
+    bold_sents = []
+    for sentence in sentences:
+        sentence = sentence.replace(word, "<b><u>" + word + "</u></b>") #выделение жирным слова в примере
+        sentence = sentence.replace(word.capitalize(), f"<b><u>{word.capitalize()}</u></b>")
+        bold_sents.append(sentence)
+
+    if not sentences:
+        await callback.answer()
+        await callback.message.answer("❌ Примеры для этого слова не найдены.")
+        return
+    await callback.message.answer("\n\n".join(bold_sents), parse_mode="HTML")
+    await callback.answer()
 
 #/////////////////////НАСТРОЙКИ////////////////////////
 #клавиатура настроек
@@ -157,11 +204,13 @@ async def process_words_count(message: Message, state: FSMContext):
 #////////////СТАРТ/////////////////////
 @router.message(Command('start'))
 async def start(message: Message):
-    await message.answer("Привет. Напишите команду: /reg для регистрации\n"
-                         "/users - показать пользователей в базе\n"
-                         "/learn - учить новые слова\n"
-                         "/repeat - повторять слова\n"
-                         "/settings - настройки")
+    await message.answer("Привет. Напишите команду: /reg для регистрации🆔\n"
+                         "/users - Показать пользователей в базе🚹\n"
+                         "/learn - Учить новые слова📗\n"
+                         "/repeat - Повторять слова📘\n"
+                         "/repdif - Повторять сложные слова📕\n"
+                         "/settings - Настройки⚙️\n"
+                         "/stats - Статистика📊")
 
 
 
@@ -170,10 +219,10 @@ async def reg(message: Message):
 
     res = await add_user(message.from_user.id, message.from_user.full_name)
     if res:
-        await message.answer("Пользователь зареган")
+        await message.answer("Пользователь зареган✅")
         await init_user_progress(message.from_user.id)#создание записи о пользовательском ежедневном прогресса
     else:
-        await message.answer("Пользователь уже существует")
+        await message.answer("Пользователь уже существует❎")
 
 
 
@@ -186,6 +235,18 @@ async def repeat(message: Message):
     await show_next_word_repeat(message, message.from_user.id)
 
 
+@router.message(Command('repdif'))
+async def repdif(message: Message):
+    words_str = ''
+    words = await get_all_words_to_repeat(message.from_user.id)
+    for i in words:
+        if (i[4] + i[3] > 0) and i[3] / (i[4]+i[3]) < 0.6:
+            #words_str += f'{i[1]} - <tg-spoiler>{i[2]}</tg-spoiler>, {i[3] / (i[4]+i[3])} ({i[3] / (i[4]+i[3]):.2f})\n'
+            await message.answer(f'{i[1]} - <tg-spoiler>{i[2]}</tg-spoiler>, {i[3] / (i[4]+i[3])} ({i[3] / (i[4]+i[3]):.2f})\n', parse_mode="HTML")
+    #await message.answer(words_str, parse_mode="HTML")
+
+
+
 @router.message(Command('settings'))
 async def settings(message: Message):
     await message.answer("Настройки:\n1.Изменить цель изучения слов в день", reply_markup=get_settings_inline_keyboard())
@@ -194,11 +255,11 @@ async def settings(message: Message):
 @router.message(Command('stats'))
 async def stats(message: Message):
     known_words, acc = await get_stats(message.from_user.id)
-    await message.answer(f"Слов знакомо: {known_words}, Процент правильных ответов:{acc:.2f}")
+    await message.answer(f"Слов знакомо: <b>{known_words}</b>💯, Процент правильных ответов:<b>{acc * 100:.2f}</b>", parse_mode="HTML")
 
 
     streak, last_streak_date = await get_streak(message.from_user.id)
-    await message.answer(f"Текущий стрик:{streak}")
+    await message.answer(f"Текущий стрик:{streak}🔥")
     today = date.today().isoformat()
     if last_streak_date != today:
         await message.answer(f"Вы еще не изучали слов сегодня😔")
@@ -206,9 +267,9 @@ async def stats(message: Message):
         await message.answer(f"Стрик сегодня уже обновлен😁🎉")
 
     words_to_repeat = await get_repeat_words_count(message.from_user.id)
-    await message.answer(f"Слов для повторения сегодня:{words_to_repeat}")
+    await message.answer(f"Слов для повторения сегодня:{words_to_repeat}🤓")
     all_words = await get_all_words_count()
-    await message.answer(f"Процент изучения слов:{(known_words/all_words) * 100:.2f}%")
+    await message.answer(f"Процент изучения слов:<b>{(known_words/all_words) * 100:.2f}</b>%🏋🏼‍♂️", parse_mode="HTML")
 
 
 
@@ -269,6 +330,8 @@ async def debug_words():
 
         cur = await db.execute("SELECT COUNT(*) FROM users_words")
         print("USER_WORDS:", await cur.fetchone())
+
+
 
 
 

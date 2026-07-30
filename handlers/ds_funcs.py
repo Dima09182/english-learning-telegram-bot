@@ -170,6 +170,27 @@ async def pull_word_to_repeat(user_id):
                     LIMIT 1
                 """, (user_id,))
         return await cursor.fetchone()
+
+#возвращает ВСЕ слова, которые пользователь должен повторить
+async def get_all_words_to_repeat(user_id):
+    async with aiosqlite.connect(DB) as db:
+        cursor = await db.execute("""
+                    SELECT w.id, w.english, w.russian, uw.correct_count,
+                uw.wrong_count
+                    FROM words w
+                    JOIN users_words uw
+                        ON w.id = uw.word_id
+                    WHERE uw.user_id = ?
+                      AND uw.next_review = 0
+                      AND uw.know = 0
+                    ORDER BY RANDOM()
+                """, (user_id,))
+
+        words = await cursor.fetchall()
+
+        return words
+
+
 #возвращает количество слов для повторения
 async def get_repeat_words_count(user_id):
     async with aiosqlite.connect(DB) as db:
